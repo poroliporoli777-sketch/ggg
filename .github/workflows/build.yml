@@ -22,6 +22,13 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
 
+      - uses: android-actions/setup-android@v3
+
+      - name: Доставить build-tools 34 и platform 34
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+
       - name: Отладочный keystore
         run: |
           keytool -genkeypair -v -keystore "$GITHUB_WORKSPACE/debug.keystore" \
@@ -33,6 +40,23 @@ jobs:
         run: |
           mkdir -v -p ~/.local/share/godot/export_templates
           mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/4.3.stable || true
+
+      - name: Прописать пути SDK/JDK в настройках Godot
+        run: |
+          F=~/.config/godot/editor_settings-4.tres
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "JAVA_HOME=$JAVA_HOME"
+          if [ -f "$F" ] && grep -q 'android_sdk_path' "$F"; then
+            sed -i "s#export/android/android_sdk_path = .*#export/android/android_sdk_path = \"$ANDROID_HOME\"#" "$F"
+          else
+            echo "export/android/android_sdk_path = \"$ANDROID_HOME\"" >> "$F"
+          fi
+          if [ -f "$F" ] && grep -q 'java_sdk_path' "$F"; then
+            sed -i "s#export/android/java_sdk_path = .*#export/android/java_sdk_path = \"$JAVA_HOME\"#" "$F"
+          else
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\"" >> "$F"
+          fi
+          cat "$F"
 
       - name: Импорт проекта
         run: godot --headless --verbose --import
