@@ -1,35 +1,39 @@
-name: PodsCtrl-apk
+name: Build FPV Android APK
+
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "FPVOpenWorld_Expanded_Unity_Project.zip"
+      - ".github/workflows/android-build.yml"
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.9" }
-      - name: Unzip project if needed
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Unity project
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            Z=$(find . -maxdepth 1 -iname "*.zip" | head -1)
-            if [ -n "$Z" ]; then
-              echo "Распаковываю $Z"
-              unzip -oq "$Z" -d .
-            fi
-          fi
-      - name: Build
-        run: |
-          set +e
-          gradle assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
-          code=${PIPESTATUS[0]}
-          if [ "$code" != "0" ]; then
-            grep -E "^e: |error:|What went wrong|Could not|FAILED|Execution failed" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::${l}"; done
-          fi
-          exit $code
-      - run: cp app/build/outputs/apk/release/app-release.apk PodsCtrl.apk
-      - uses: actions/upload-artifact@v4
+          mkdir -p project
+          unzip -q FPVOpenWorld_Expanded_Unity_Project.zip -d project
+
+      - name: Build APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         with:
-          name: PodsCtrl-apk
-          path: PodsCtrl.apk
+          projectPath: project
+          unityVersion: 2022.3.62f1
+          targetPlatform: Android
+          buildMethod: BuildCommand.PerformBuild
+          allowDirtyBuild: true
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FPV-Android-APK
+          path: project/Builds/
