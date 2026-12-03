@@ -24,6 +24,7 @@ jobs:
 
       - name: Установка Android SDK (cmdline-tools)
         run: |
+          which curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
           mkdir -p "$HOME/android-sdk/cmdline-tools"
           curl -sSL https://dl.google.com/android/repository/commandlinetools-linux_latest.zip -o /tmp/cmdline-tools.zip
           unzip -q /tmp/cmdline-tools.zip -d "$HOME/android-sdk/cmdline-tools"
