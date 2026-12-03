@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -21,23 +21,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         run: |
-          sdkmanager --install \
-            "cmdline-tools;latest" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-          yes | sdkmanager --licenses || true
-
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls -la "$ANDROID_HOME"
-          sdkmanager --list_installed
+          sudo apt-get update
+          sudo apt-get install -y android-sdk
+          echo "ANDROID_HOME=/usr/lib/android-sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/lib/android-sdk" >> $GITHUB_ENV
 
       - name: Install Godot
         run: |
@@ -45,48 +34,50 @@ jobs:
           unzip Godot_v4.3-stable_linux.x86_64.zip
           chmod +x Godot_v4.3-stable_linux.x86_64
           sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
-          godot --version
 
-      - name: Install Godot export templates
+      - name: Install Export Templates
         run: |
           mkdir -p ~/.local/share/godot/export_templates/4.3.stable
           wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           unzip Godot_v4.3-stable_export_templates.tpz -d /tmp/godot-templates
           cp /tmp/godot-templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
 
-      - name: Extract project
+      - name: Install Android SDK Components
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Extract Project
         run: |
           mkdir -p project
-
           ZIP_FILE=$(find . -maxdepth 2 -type f -name "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
-
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
+            echo "Project ZIP not found"
             exit 1
           fi
-
           unzip "$ZIP_FILE" -d project
-
           PROJECT_FILE=$(find project -name project.godot -print -quit)
-
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found"
+            echo "project.godot not found"
             exit 1
           fi
-
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
           if [ "$PROJECT_DIR" != "project" ]; then
             cp -a "$PROJECT_DIR"/. project/
           fi
-
-          test -f project/project.godot
           test -f project/export_presets.cfg
 
-      - name: Configure Godot Android paths
+      - name: Configure Godot
         run: |
           mkdir -p ~/.config/godot
-
           cat > ~/.config/godot/editor_settings-4.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -95,18 +86,7 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_HOME"
           EOF
 
-          echo "Java: $JAVA_HOME"
-          echo "Android SDK: $ANDROID_HOME"
-
-      - name: Verify Android environment
-        run: |
-          java -version
-          test -d "$ANDROID_HOME/platform-tools"
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -d "$ANDROID_HOME/build-tools/34.0.0"
-          ls -la ~/.local/share/godot/export_templates/4.3.stable/
-
-      - name: Import project
+      - name: Import Project
         run: |
           godot --headless --editor --path project --quit
 
@@ -114,6 +94,7 @@ jobs:
         run: |
           set -o pipefail
           godot --headless --verbose --path project --export-debug "Android" game.apk 2>&1 | tee export.log
+          test -f game.apk
 
       - name: Upload APK
         if: success()
@@ -122,10 +103,10 @@ jobs:
           name: FPVOpenWorld-Android
           path: game.apk
 
-      - name: Upload diagnostics
+      - name: Upload Log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Android-Diagnostics
+          name: Godot-Export-Log
           path: export.log
           if-no-files-found: ignore
