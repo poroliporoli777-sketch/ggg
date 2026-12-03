@@ -1,117 +1,38 @@
-
-name: Build FPV Android
-
+name: FPVOpenWorld-apk
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-
 jobs:
   build:
-    runs-on: ubuntu-22.04
-
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Android Command Line Tools
+      - name: Распаковка проекта, если залит zip-архивом
         run: |
-          sudo apt-get update
-          sudo apt-get install -y wget unzip
-          export ANDROID_HOME="$HOME/android-sdk"
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/android-tools.zip
-          unzip -q /tmp/android-tools.zip -d /tmp/android-tools
-          mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
-          mv /tmp/android-tools/cmdline-tools/* "$ANDROID_HOME/cmdline-tools/latest/"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-
-      - name: Install Android SDK Components
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-      - name: Install Godot
-        run: |
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O godot.zip
-          unzip -q godot.zip
-          sudo install Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
-          godot --version
-
-      - name: Install Export Templates
-        run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O templates.tpz
-          mkdir -p /tmp/godot-templates
-          unzip -q templates.tpz -d /tmp/godot-templates
-          cp -r /tmp/godot-templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
-
-      - name: Extract Project
-        run: |
-          ZIP=$(find . -type f -name "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
-          if [ -z "$ZIP" ]; then
-            echo "Project ZIP not found"
-            exit 1
+          if [ ! -f project.godot ]; then
+            Z=$(find . -maxdepth 1 -iname "*.zip" | head -1)
+            if [ -n "$Z" ]; then
+              echo "Распаковываю $Z"
+              unzip -oq "$Z" -d .
+            fi
           fi
-          mkdir -p project
-          unzip -q "$ZIP" -d project
-          PROJECT_FILE=$(find project -name project.godot -type f | head -n 1)
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found"
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          if [ "$PROJECT_DIR" != "project" ]; then
-            cp -a "$PROJECT_DIR"/. project/
-          fi
-          test -f project/project.godot
-          test -f project/export_presets.cfg
 
-      - name: Configure Godot Android
+      - name: Подготовка шаблонов экспорта
         run: |
-          mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
+          mkdir -v -p ~/.local/share/godot/export_templates
+          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/4.3.stable || true
 
-          [resource]
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          EOF
+      - name: Импорт проекта
+        run: godot --headless --verbose --import
 
-      - name: Import Project
+      - name: Экспорт Android (debug apk)
         run: |
-          godot --headless --editor --path project --quit
+          mkdir -p build/android
+          godot --headless --verbose --export-debug "Android" build/android/FPVOpenWorld.apk
 
-      - name: Build APK
-        run: |
-          cd project
-          godot --headless --verbose --path . --export-debug "Android" game.apk 2>&1 | tee export.log
-          test -f game.apk
-
-      - name: Upload APK
-        if: success()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: FPV-OpenWorld-APK
-          path: project/game.apk
-
-      - name: Upload Build Log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: FPV-Build-Log
-          path: project/export.log
-          if-no-files-found: ignore
+          name: FPVOpenWorld-apk
+          path: build/android/FPVOpenWorld.apk
