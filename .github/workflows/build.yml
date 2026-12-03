@@ -1,39 +1,43 @@
-name: Build FPV Android APK
+
+name: Build Godot Project
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "FPVOpenWorld_Expanded_Unity_Project.zip"
-      - ".github/workflows/android-build.yml"
+    branches:
+      - main
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Unity project
+      - name: Install Godot
+        run: |
+          wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+
+      - name: Extract project
         run: |
           mkdir -p project
-          unzip -q FPVOpenWorld_Expanded_Unity_Project.zip -d project
+          unzip FPVOpenWorld_Godot_Expanded_NPC.zip -d project
 
-      - name: Build APK
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-        with:
-          projectPath: project
-          unityVersion: 2022.3.62f1
-          targetPlatform: Android
-          buildMethod: BuildCommand.PerformBuild
-          allowDirtyBuild: true
+      - name: Import project
+        run: |
+          godot --headless --editor --path project --quit
+
+      - name: Build project
+        run: |
+          godot --headless --path project --export-debug "Android" game.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: FPV-Android-APK
-          path: project/Builds/
+          name: FPVOpenWorld-Android
+          path: game.apk
+          
