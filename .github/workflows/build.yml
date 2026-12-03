@@ -19,6 +19,16 @@ jobs:
             fi
           fi
 
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      - name: Отладочный keystore
+        run: |
+          keytool -genkeypair -v -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 9999 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Подготовка шаблонов экспорта
         run: |
           mkdir -v -p ~/.local/share/godot/export_templates
@@ -28,6 +38,10 @@ jobs:
         run: godot --headless --verbose --import
 
       - name: Экспорт Android (debug apk)
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build/android
           godot --headless --verbose --export-debug "Android" build/android/FPVOpenWorld.apk
