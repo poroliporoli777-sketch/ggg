@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
@@ -27,7 +27,7 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
       - name: Accept Android licenses
-        run: yes | sdkmanager --licenses
+        run: yes | sdkmanager --licenses || true
 
       - name: Install Godot
         run: |
@@ -35,6 +35,7 @@ jobs:
           unzip Godot_v4.3-stable_linux.x86_64.zip
           chmod +x Godot_v4.3-stable_linux.x86_64
           sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
 
       - name: Install Android export templates
         run: |
@@ -42,37 +43,60 @@ jobs:
           wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           unzip Godot_v4.3-stable_export_templates.tpz -d /tmp/godot-templates
           cp /tmp/godot-templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+          ls -la ~/.local/share/godot/export_templates/4.3.stable/
 
       - name: Extract project
         run: |
           mkdir -p project
-          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 2 -type f -name "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
+            echo "ERROR: Project ZIP not found"
             exit 1
           fi
           unzip "$ZIP_FILE" -d project
           PROJECT_FILE=$(find project -name project.godot -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found"
+            echo "ERROR: project.godot not found"
             exit 1
           fi
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           if [ "$PROJECT_DIR" != "project" ]; then
             cp -a "$PROJECT_DIR"/. project/
           fi
+          test -f project/project.godot
+          test -f project/export_presets.cfg
+
+      - name: Check Android configuration
+        run: |
+          echo "Checking Android preset..."
+          grep -n 'name="Android"' project/export_presets.cfg
+          grep -n 'package/unique_name=' project/export_presets.cfg
+          echo "Android SDK: $ANDROID_HOME"
+          java -version
+          sdkmanager --list_installed
 
       - name: Import project
         run: |
           godot --headless --editor --path project --quit
 
       - name: Build APK
+        id: export
         run: |
-          godot --headless --path project --export-debug "Android" game.apk
+          set -o pipefail
+          godot --headless --verbose --path project --export-debug "Android" game.apk 2>&1 | tee export.log
+          test -f game.apk
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: FPVOpenWorld-Android
           path: game.apk
-          
+
+      - name: Upload export log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Godot-Export-Log
+          path: export.log
+          if-no-files-found: ignore
