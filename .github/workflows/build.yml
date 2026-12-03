@@ -1,5 +1,5 @@
 
-name: Build Godot Project
+name: Build FPV Android
 
 on:
   workflow_dispatch:
@@ -22,16 +22,37 @@ jobs:
           chmod +x Godot_v4.3-stable_linux.x86_64
           sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
 
+      - name: Install Android export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip Godot_v4.3-stable_export_templates.tpz -d /tmp/godot-templates
+          cp /tmp/godot-templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+
       - name: Extract project
         run: |
           mkdir -p project
-          unzip FPVOpenWorld_Godot_Expanded_NPC.zip -d project
+          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" ! -name "Godot_v4.3-stable_linux.x86_64.zip" ! -name "Godot_v4.3-stable_export_templates.tpz" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Project ZIP not found"
+            exit 1
+          fi
+          unzip "$ZIP_FILE" -d project
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Import project
         run: |
           godot --headless --editor --path project --quit
 
-      - name: Build project
+      - name: Build APK
         run: |
           godot --headless --path project --export-debug "Android" game.apk
 
