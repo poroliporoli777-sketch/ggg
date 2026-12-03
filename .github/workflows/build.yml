@@ -43,7 +43,6 @@ jobs:
           wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           unzip Godot_v4.3-stable_export_templates.tpz -d /tmp/godot-templates
           cp /tmp/godot-templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
-          ls -la ~/.local/share/godot/export_templates/4.3.stable/
 
       - name: Extract project
         run: |
@@ -54,33 +53,46 @@ jobs:
             exit 1
           fi
           unzip "$ZIP_FILE" -d project
+
           PROJECT_FILE=$(find project -name project.godot -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
             echo "ERROR: project.godot not found"
             exit 1
           fi
+
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           if [ "$PROJECT_DIR" != "project" ]; then
             cp -a "$PROJECT_DIR"/. project/
           fi
+
           test -f project/project.godot
           test -f project/export_presets.cfg
 
-      - name: Check Android configuration
+      - name: Configure Godot Android paths
         run: |
-          echo "Checking Android preset..."
-          grep -n 'name="Android"' project/export_presets.cfg
-          grep -n 'package/unique_name=' project/export_presets.cfg
-          echo "Android SDK: $ANDROID_HOME"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+      - name: Check Android setup
+        run: |
           java -version
           sdkmanager --list_installed
+          ls -la ~/.local/share/godot/export_templates/4.3.stable/
 
       - name: Import project
         run: |
           godot --headless --editor --path project --quit
 
       - name: Build APK
-        id: export
         run: |
           set -o pipefail
           godot --headless --verbose --path project --export-debug "Android" game.apk 2>&1 | tee export.log
