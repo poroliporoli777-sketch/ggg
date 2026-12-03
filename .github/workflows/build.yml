@@ -24,10 +24,20 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android packages
+      - name: Install Android SDK packages
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager --install \
+            "cmdline-tools;latest" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
           yes | sdkmanager --licenses || true
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -la "$ANDROID_HOME"
+          sdkmanager --list_installed
 
       - name: Install Godot
         run: |
@@ -47,22 +57,25 @@ jobs:
       - name: Extract project
         run: |
           mkdir -p project
+
           ZIP_FILE=$(find . -maxdepth 2 -type f -name "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
+            echo "ERROR: Project ZIP not found"
             exit 1
           fi
 
           unzip "$ZIP_FILE" -d project
 
           PROJECT_FILE=$(find project -name project.godot -print -quit)
+
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found"
+            echo "ERROR: project.godot not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
           if [ "$PROJECT_DIR" != "project" ]; then
             cp -a "$PROJECT_DIR"/. project/
           fi
@@ -73,6 +86,7 @@ jobs:
       - name: Configure Godot Android paths
         run: |
           mkdir -p ~/.config/godot
+
           cat > ~/.config/godot/editor_settings-4.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -81,34 +95,25 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_HOME"
           EOF
 
-          echo "JAVA_HOME=$JAVA_HOME"
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "Java: $JAVA_HOME"
+          echo "Android SDK: $ANDROID_HOME"
 
       - name: Verify Android environment
         run: |
           java -version
-          sdkmanager --list_installed
-          ls -la "$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
           ls -la ~/.local/share/godot/export_templates/4.3.stable/
-          grep -n 'name="Android"' project/export_presets.cfg
-          grep -n 'package/unique_name=' project/export_presets.cfg
 
       - name: Import project
         run: |
           godot --headless --editor --path project --quit
 
-      - name: Verify Godot Android configuration
+      - name: Build APK
         run: |
-          godot --headless --path project --export-debug "Android" game.apk --verbose 2>&1 | tee export.log || true
-          grep -iE "error|warning|android|sdk|jdk|template" export.log || true
-
-      - name: Check APK
-        run: |
-          if [ ! -f game.apk ]; then
-            echo "APK was not created"
-            exit 1
-          fi
-          ls -lh game.apk
+          set -o pipefail
+          godot --headless --verbose --path project --export-debug "Android" game.apk 2>&1 | tee export.log
 
       - name: Upload APK
         if: success()
@@ -117,7 +122,7 @@ jobs:
           name: FPVOpenWorld-Android
           path: game.apk
 
-      - name: Upload export log
+      - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
