@@ -21,13 +21,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Accept Android licenses
-        run: yes | sdkmanager --licenses || true
+      - name: Install Android packages
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --licenses || true
 
       - name: Install Godot
         run: |
@@ -37,7 +37,7 @@ jobs:
           sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
           godot --version
 
-      - name: Install Android export templates
+      - name: Install Godot export templates
         run: |
           mkdir -p ~/.local/share/godot/export_templates/4.3.stable
           wget https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
@@ -50,21 +50,19 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 2 -type f -name "FPVOpenWorld_Godot_Expanded_NPC.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found"
+            echo "Project ZIP not found"
             exit 1
           fi
 
           unzip "$ZIP_FILE" -d project
 
           PROJECT_FILE=$(find project -name project.godot -print -quit)
-
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found"
+            echo "project.godot not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
           if [ "$PROJECT_DIR" != "project" ]; then
             cp -a "$PROJECT_DIR"/. project/
           fi
@@ -72,10 +70,9 @@ jobs:
           test -f project/project.godot
           test -f project/export_presets.cfg
 
-      - name: Configure Android paths
+      - name: Configure Godot Android paths
         run: |
           mkdir -p ~/.config/godot
-
           cat > ~/.config/godot/editor_settings-4.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -87,43 +84,43 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME"
           echo "ANDROID_HOME=$ANDROID_HOME"
 
-      - name: Check Android environment
+      - name: Verify Android environment
         run: |
           java -version
           sdkmanager --list_installed
           ls -la "$ANDROID_HOME"
           ls -la ~/.local/share/godot/export_templates/4.3.stable/
+          grep -n 'name="Android"' project/export_presets.cfg
+          grep -n 'package/unique_name=' project/export_presets.cfg
 
-      - name: Diagnose Android export
+      - name: Import project
         run: |
           godot --headless --editor --path project --quit
 
-          godot --headless --path project --export-debug "Android" game.apk 2>&1 | tee export.log || true
+      - name: Verify Godot Android configuration
+        run: |
+          godot --headless --path project --export-debug "Android" game.apk --verbose 2>&1 | tee export.log || true
+          grep -iE "error|warning|android|sdk|jdk|template" export.log || true
 
-          echo "===== EXPORT PRESET ====="
-          cat project/export_presets.cfg
-
-          echo "===== GODOT SETTINGS ====="
-          cat ~/.config/godot/editor_settings-4.tres
-
-          echo "===== ANDROID SDK ====="
-          echo "$ANDROID_HOME"
-          ls -la "$ANDROID_HOME"
+      - name: Check APK
+        run: |
+          if [ ! -f game.apk ]; then
+            echo "APK was not created"
+            exit 1
+          fi
+          ls -lh game.apk
 
       - name: Upload APK
-        if: success() && hashFiles('game.apk') != ''
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: FPVOpenWorld-Android
           path: game.apk
 
-      - name: Upload diagnostics
+      - name: Upload export log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Android-Diagnostics
-          path: |
-            export.log
-            project/export_presets.cfg
-            /home/runner/.config/godot/editor_settings-4.tres
+          path: export.log
           if-no-files-found: ignore
